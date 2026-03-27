@@ -1,0 +1,60 @@
+name: Auto-Refresh Power BI Data
+
+# Ejecuta automáticamente cada lunes a las 6:30 AM (UTC-6 = 12:30 UTC)
+on:
+  schedule:
+    - cron: "30 12 * * 1"   # Lunes 06:30 AM hora Ciudad de México
+
+  # También permite ejecutarlo manualmente desde GitHub
+  workflow_dispatch:
+    inputs:
+      mensaje:
+        description: "Motivo del refresh manual"
+        required: false
+        default: "Refresh manual solicitado"
+
+jobs:
+  refresh-data:
+    runs-on: ubuntu-latest
+    name: Actualizar datos CSV
+
+    steps:
+      # 1. Descargar el repositorio
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      # 2. Configurar Python
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # 3. Instalar dependencias
+      - name: Instalar dependencias
+        run: |
+          pip install pandas numpy python-dateutil
+
+      # 4. Ejecutar el script de actualización de datos
+      - name: Ejecutar auto_refresh.py
+        run: |
+          python scripts/auto_refresh.py
+
+      # 5. Hacer commit de los CSVs actualizados automáticamente
+      - name: Commit y push de datos actualizados
+        run: |
+          git config --local user.email "github-actions@github.com"
+          git config --local user.name  "GitHub Actions Bot"
+          git add data/*.csv logs/
+          git diff --quiet && git diff --staged --quiet || \
+            git commit -m "🔄 Auto-refresh datos: $(date +'%Y-%m-%d %H:%M')"
+          git push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 6. Notificación de éxito (opcional: configurar con tu email)
+      - name: Resumen del refresh
+        run: |
+          echo "✅ Datos actualizados correctamente"
+          echo "   Fecha: $(date)"
+          echo "   Archivos: data/ventas.csv, data/empleados.csv, data/presupuesto.csv"
+          wc -l data/ventas.csv

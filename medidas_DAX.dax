@@ -1,0 +1,212 @@
+// =============================================================================
+// MEDIDAS DAX — Sistema de Reportes Comerciales
+// Power BI Desktop · Matemática Algorítmica · IPN ESFM
+// =============================================================================
+// INSTRUCCIONES:
+//   1. En Power BI Desktop, ir a Modelado → Nueva medida
+//   2. Copiar y pegar cada medida una a una
+//   3. Crear una tabla vacía "_Medidas" para agruparlas:
+//      Modelado → Nueva tabla → _Medidas = {""}
+//   4. Arrastrar todas las medidas a esa tabla en el panel de campos
+// =============================================================================
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GRUPO 1 — MEDIDAS BASE
+// ─────────────────────────────────────────────────────────────────────────────
+
+// M01 · Suma total de ventas respetando todos los filtros activos
+Ventas Total =
+    SUM( ventas[venta_total] )
+
+
+// M02 · Suma total de utilidad bruta (venta - costo)
+Utilidad Total =
+    SUM( ventas[utilidad] )
+
+
+// M03 · Conteo de transacciones (filas) en el contexto de filtro
+Total Transacciones =
+    COUNTROWS( ventas )
+
+
+// M04 · Suma del costo total
+Costo Total =
+    SUM( ventas[costo_total] )
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GRUPO 2 — RATIOS Y KPIs
+// ─────────────────────────────────────────────────────────────────────────────
+
+// M05 · Margen bruto porcentual
+//       DIVIDE evita error de división por cero (retorna 0 si denominador = 0)
+Margen Bruto % =
+    DIVIDE( [Utilidad Total], [Ventas Total], 0 )
+
+
+// M06 · Ticket promedio por transacción
+Ticket Promedio =
+    DIVIDE( [Ventas Total], [Total Transacciones], 0 )
+
+
+// M07 · Cumplimiento del presupuesto
+//       Compara ventas reales contra la tabla de presupuesto
+Cumplimiento % =
+    DIVIDE(
+        [Ventas Total],
+        SUM( presupuesto[presupuesto] ),
+        0
+    )
+
+
+// M08 · Semáforo de texto según cumplimiento
+//       SWITCH(TRUE()) evalúa condiciones en orden hasta la primera verdadera
+Semáforo =
+    SWITCH(
+        TRUE(),
+        [Cumplimiento %] >= 1.00, "🟢 CUMPLE",
+        [Cumplimiento %] >= 0.85, "🟡 EN RIESGO",
+        "🔴 BAJO META"
+    )
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GRUPO 3 — INTELIGENCIA DE TIEMPO (requiere tabla Calendario relacionada)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// M09 · Ventas del mismo período del año anterior
+//       Requiere: tabla Calendario activa con relación a ventas[fecha]
+Ventas Año Anterior =
+    CALCULATE(
+        [Ventas Total],
+        SAMEPERIODLASTYEAR( Calendario[Fecha] )
+    )
+
+
+// M10 · Variación porcentual Year over Year
+Variación YoY % =
+    VAR vActual   = [Ventas Total]
+    VAR vAnterior = [Ventas Año Anterior]
+    RETURN
+        DIVIDE( vActual - vAnterior, vAnterior, BLANK() )
+
+
+// M11 · Ventas acumuladas desde el 1 de enero (YTD)
+Ventas YTD =
+    CALCULATE(
+        [Ventas Total],
+        DATESYTD( Calendario[Fecha] )
+    )
+
+
+// M12 · Ventas del mes anterior (para comparativo MoM)
+Ventas Mes Anterior =
+    CALCULATE(
+        [Ventas Total],
+        DATEADD( Calendario[Fecha], -1, MONTH )
+    )
+
+
+// M13 · Variación vs mes anterior
+Variación MoM % =
+    VAR vActual   = [Ventas Total]
+    VAR vAnterior = [Ventas Mes Anterior]
+    RETURN
+        DIVIDE( vActual - vAnterior, vAnterior, BLANK() )
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GRUPO 4 — ANÁLISIS AVANZADO
+// ─────────────────────────────────────────────────────────────────────────────
+
+// M14 · Ranking de vendedores (mayor venta = rango 1)
+//       ALL() ignora los filtros para comparar contra TODOS los vendedores
+//       Dense: sin saltos (1,2,3 nunca 1,2,4)
+Ranking Vendedor =
+    RANKX(
+        ALL( ventas[vendedor] ),
+        [Ventas Total],
+        ,
+        DESC,
+        Dense
+    )
+
+
+// M15 · Mensaje comparativo vs año anterior (para tooltips o tarjetas)
+Ventas vs AñoAnterior (texto) =
+    VAR vActual   = [Ventas Total]
+    VAR vAnterior = [Ventas Año Anterior]
+    VAR dif       = vActual - vAnterior
+    VAR pct       = DIVIDE( dif, vAnterior, 0 )
+    RETURN
+        IF(
+            ISBLANK( vAnterior ),
+            "Sin datos año anterior",
+            FORMAT( dif, "$#,##0" ) &
+            " (" & FORMAT( pct, "+0.0%;-0.0%;0.0%" ) & ")"
+        )
+
+
+// M16 · Participación % de cada elemento en el total general
+//       Útil en tablas de categorías o regiones
+Participación % =
+    DIVIDE(
+        [Ventas Total],
+        CALCULATE( [Ventas Total], ALL() ),
+        0
+    )
+
+
+// M17 · Ventas Top N dinámico (requiere parámetro "TopN")
+//       Crear parámetro: Modelado → Nuevo parámetro → Rango numérico
+//       Nombre: TopN | Min: 3 | Max: 10 | Default: 5
+Ventas Top N =
+    CALCULATE(
+        [Ventas Total],
+        TOPN(
+            SELECTEDVALUE( 'TopN'[TopN], 5 ),
+            ALL( ventas[categoria] ),
+            [Ventas Total]
+        )
+    )
+
+
+// M18 · Promedio móvil 3 meses (suavizado de tendencia)
+Promedio Móvil 3M =
+    AVERAGEX(
+        DATESINPERIOD(
+            Calendario[Fecha],
+            LASTDATE( Calendario[Fecha] ),
+            -3,
+            MONTH
+        ),
+        [Ventas Total]
+    )
+
+
+// =============================================================================
+// TABLA CALENDARIO — Crear con esta fórmula en Modelado → Nueva tabla
+// =============================================================================
+
+/*
+Calendario =
+    ADDCOLUMNS(
+        CALENDAR( DATE(2023,1,1), DATE(2024,12,31) ),
+        "Año",         YEAR([Date]),
+        "Mes_Num",     MONTH([Date]),
+        "Mes_Nombre",  FORMAT([Date], "MMMM"),
+        "Mes_Corto",   FORMAT([Date], "MMM"),
+        "Trimestre",   "T" & QUARTER([Date]),
+        "Semana",      WEEKNUM([Date]),
+        "Dia_Semana",  FORMAT([Date], "DDD"),
+        "Es_FinSemana",IF( WEEKDAY([Date],2) >= 6, 1, 0 ),
+        "Año_Mes",     FORMAT([Date], "YYYY-MM"),
+        "Año_Trim",    FORMAT([Date], "YYYY") & "-T" & QUARTER([Date])
+    )
+*/
+
+// Después de crear la tabla Calendario:
+// 1. Marcarla como Tabla de fechas: clic derecho → Marcar como tabla de fechas → [Date]
+// 2. Crear relación: Calendario[Date] → ventas[fecha] (muchos a uno)
+// 3. Activar la relación si no se activa automáticamente
